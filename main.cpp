@@ -1,27 +1,41 @@
-#include "linear_algebra_lib.h"
+#include <linalg/linalg.hpp>
+#include <iostream>
+#include <stdexcept>
+
 int main() {
-    Mat A = {{2, 1, -1, 8},
-             {-3, -1, 2, -11},
-             {-2, 1, 2, -3}};
-    cout << "Original Matrix:\n";
-    print_matrix(A);
+    try {
+        const linalg::Mat a = {{2, 1, -1}, {-3, -1, 2}, {-2, 1, 2}};
+        const linalg::Vec b = {8, -11, -3};
+        const auto solution = linalg::solve(a, b);
+        if (solution.status == linalg::SolutionStatus::unique) {
+            std::cout << "Solution to A*x = b: ";
+            for (double x : solution.particular) std::cout << x << ' ';
+            std::cout << '\n';
+        }
+        const auto lu = linalg::lu_decomposition(a);
+        std::cout << "Solution using reusable pivoted LU: ";
+        for (double x : lu.solve(b)) std::cout << x << ' ';
+        std::cout << "\n\nInverse:\n";
+        linalg::print_matrix(linalg::inverse(a));
 
-    Mat r = gauss_jordan(A);
-    cout << "Gauss-Jordan Elimination Result:\n";
-    print_matrix(r);
+        const linalg::Vec v = {3, 4};
+        std::cout << "\nUnit vector: ";
+        for (double x : linalg::normalize(v)) std::cout << x << ' ';
+        std::cout << "\n\nQ from Householder QR:\n";
+        linalg::print_matrix(linalg::qr_decomposition(a).Q);
 
-    Vec v1 = {1, 2, 3};
-    Vec v2 = {4, 5, 6};
+        const auto fit = linalg::least_squares({{1, 0}, {1, 1}, {1, 2}}, {1, 2, 2});
+        std::cout << "\nLeast-squares line: y = " << fit[0] << " + " << fit[1] << "*x\n";
+        const auto eigen = linalg::eigendecomposition({{0, -1}, {1, 0}});
+        std::cout << "Rotation matrix eigenvalues: ";
+        for (auto value : eigen.values) std::cout << value << ' ';
+        std::cout << '\n';
 
-    Vec cp = cross(v1, v2);
-    cout << "Cross Product: ";
-    for (double x : cp) cout << x << " ";
-    cout << endl;
-
-    Vec proj = projection(v1, v2);
-    cout << "Projection of v1 on v2: ";
-    for (double x : proj) cout << x << " ";
-    cout << endl;
-
-    return 0;
+        const auto lp = linalg::simplex({{1, 1}, {1, 0}, {0, 1}}, {4, 2, 3}, {3, 2});
+        if (lp.status == linalg::SimplexStatus::optimal)
+            std::cout << "Maximum of 3*x + 2*y: " << lp.objective << '\n';
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
 }
