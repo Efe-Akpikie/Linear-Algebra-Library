@@ -1,0 +1,12 @@
+/build*/
+*.o
+*.d
+*.a
+*.exe
+*.dll
+*.so
+*.dylib
+*.obj
+*.lib
+*.pdb
+*.ilk

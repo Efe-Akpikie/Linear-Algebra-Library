@@ -1,108 +1,104 @@
-// matrix_advanced.cpp
-#include "linear_algebra_lib.h"
+#include "include/linalg/matrix.hpp"
+#include "detail/validation.hpp"
+#include <algorithm>
+#include <utility>
 
-Mat ref(Mat A) {
-    int lead = 0;
-    int rowCount = A.size();
-    int colCount = A[0].size();
-    for (int r = 0; r < rowCount; ++r) {
-        if (lead >= colCount) break;
-        int i = r;
-        while (fabs(A[i][lead]) < 1e-12) {
-            if (++i == rowCount) {
-                i = r;
-                if (++lead == colCount) return A;
-            }
+namespace linalg::detail {
+Reduction reduce(Mat a, std::size_t coefficient_columns, bool reduced, double t) {
+    const auto columns = matrix(a); tolerance(t);
+    double largest = 0;
+    for (const auto& row : a)
+        for (std::size_t j = 0; j < coefficient_columns; ++j)
+            largest = std::max(largest, std::abs(row[j]));
+    if (largest > 0) for (auto& row : a) for (auto& x : row) x /= largest;
+    std::vector<std::size_t> pivots;
+    std::size_t r = 0;
+    for (std::size_t col = 0; col < coefficient_columns && r < a.size(); ++col) {
+        std::size_t pivot = r;
+        for (std::size_t i = r + 1; i < a.size(); ++i)
+            if (std::abs(a[i][col]) > std::abs(a[pivot][col])) pivot = i;
+        if (std::abs(a[pivot][col]) <= t) {
+            for (std::size_t i = r; i < a.size(); ++i) a[i][col] = 0;
+            continue;
         }
-        swap(A[i], A[r]);
-        double lv = A[r][lead];
-        for (int j = 0; j < colCount; ++j) A[r][j] /= lv;
-        for (int i = r + 1; i < rowCount; ++i) {
-            double factor = A[i][lead];
-            for (int j = 0; j < colCount; ++j) A[i][j] -= factor * A[r][j];
+        std::swap(a[r], a[pivot]);
+        const double divisor = a[r][col];
+        for (std::size_t j = col; j < columns; ++j) a[r][j] /= divisor;
+        a[r][col] = 1;
+        for (std::size_t i = reduced ? 0 : r + 1; i < a.size(); ++i) {
+            if (i == r) continue;
+            const double factor = a[i][col];
+            for (std::size_t j = col + 1; j < columns; ++j) a[i][j] -= factor*a[r][j];
+            a[i][col] = 0;
         }
-        ++lead;
+        pivots.push_back(col);
+        ++r;
     }
-    return A;
+    return {std::move(a), std::move(pivots)};
 }
-
-Mat rref(Mat A) {
-    A = ref(A);
-    int m = A.size(), n = A[0].size();
-    for (int i = m - 1; i >= 0; --i) {
-        int lead = -1;
-        for (int j = 0; j < n; ++j) {
-            if (fabs(A[i][j]) > 1e-12) {
-                lead = j;
-                break;
-            }
+}
+namespace linalg {
+Mat ref(Mat a, double tolerance) {
+    const auto columns = detail::matrix(a);
+    return detail::reduce(std::move(a), columns, false, tolerance).matrix;
+}
+Mat rref(Mat a, double tolerance) {
+    const auto columns = detail::matrix(a);
+    return detail::reduce(std::move(a), columns, true, tolerance).matrix;
+}
+Mat gauss_jordan(Mat a, double tolerance) { return rref(std::move(a), tolerance); }
+std::size_t rank(const Mat& a, double tolerance) {
+    return detail::reduce(a, detail::matrix(a), false, tolerance).pivots.size();
+}
+std::vector<Vec> null_space(const Mat& a, double tolerance) {
+    const auto n = detail::matrix(a);
+    const auto reduction = detail::reduce(a, n, true, tolerance);
+    std::vector<Vec> basis;
+    std::size_t pivot_index = 0;
+    for (std::size_t free = 0; free < n; ++free) {
+        if (pivot_index < reduction.pivots.size() && reduction.pivots[pivot_index] == free) {
+            ++pivot_index;
+            continue;
         }
-        if (lead != -1) {
-            for (int k = 0; k < i; ++k) {
-                double factor = A[k][lead];
-                for (int j = 0; j < n; ++j) A[k][j] -= factor * A[i][j];
-            }
-        }
+        Vec v(n, 0);
+        v[free] = 1;
+        for (std::size_t row = 0; row < reduction.pivots.size(); ++row)
+            v[reduction.pivots[row]] = -reduction.matrix[row][free];
+        basis.push_back(std::move(v));
     }
-    return A;
+    return basis;
 }
-
-double determinant(Mat A) {
-    int n = A.size();
-    if (n == 1) return A[0][0];
-    if (n == 2) return A[0][0]*A[1][1] - A[0][1]*A[1][0];
-    double det = 0.0;
-    for (int p = 0; p < n; ++p) {
-        Mat submatrix(n - 1, Vec(n - 1));
-        for (int i = 1; i < n; ++i) {
-            int colIndex = 0;
-            for (int j = 0; j < n; ++j) {
-                if (j == p) continue;
-                submatrix[i - 1][colIndex++] = A[i][j];
-            }
-        }
-        det += A[0][p] * determinant(submatrix) * (p % 2 == 0 ? 1 : -1);
+Mat inverse(const Mat& a, double tolerance) {
+    const auto n = detail::square(a);
+    Mat augmented = a;
+    for (std::size_t i = 0; i < n; ++i) {
+        augmented[i].resize(2*n, 0);
+        augmented[i][n+i] = 1;
     }
-    return det;
+    auto reduction = detail::reduce(std::move(augmented), n, true, tolerance);
+    if (reduction.pivots.size() != n) throw std::domain_error("matrix is singular at the requested tolerance");
+    Mat result(n, Vec(n));
+    for (std::size_t i = 0; i < n; ++i)
+        std::copy(reduction.matrix[i].begin() + n, reduction.matrix[i].end(), result[i].begin());
+    return result;
 }
-
-double trace(const Mat &A) {
-    double sum = 0.0;
-    for (size_t i = 0; i < A.size(); ++i) sum += A[i][i];
-    return sum;
-}
-
-int rank(Mat A) {
-    A = rref(A);
-    int rank = 0;
-    for (auto &row : A) {
-        for (double val : row) {
-            if (fabs(val) > 1e-12) {
-                ++rank;
-                break;
-            }
+namespace {
+double cofactor_determinant(const Mat& a) {
+    const auto n = a.size();
+    if (n == 1) return a[0][0];
+    if (n == 2) return a[0][0]*a[1][1] - a[0][1]*a[1][0];
+    double result = 0;
+    for (std::size_t col = 0; col < n; ++col) {
+        if (a[0][col] == 0) continue;
+        Mat minor(n-1, Vec(n-1));
+        for (std::size_t i = 1; i < n; ++i) {
+            std::size_t dst = 0;
+            for (std::size_t j = 0; j < n; ++j) if (j != col) minor[i-1][dst++] = a[i][j];
         }
+        result += (col % 2 ? -1 : 1)*a[0][col]*cofactor_determinant(minor);
     }
-    return rank;
+    return result;
 }
-
-void lu_decomposition(const Mat &A, Mat &L, Mat &U) {
-    int n = A.size();
-    L = Mat(n, Vec(n, 0));
-    U = Mat(n, Vec(n, 0));
-    for (int i = 0; i < n; ++i) {
-        for (int k = i; k < n; ++k) {
-            double sum = 0.0;
-            for (int j = 0; j < i; ++j) sum += L[i][j] * U[j][k];
-            U[i][k] = A[i][k] - sum;
-        }
-        for (int k = i; k < n; ++k) {
-            if (i == k) L[i][i] = 1;
-            else {
-                double sum = 0.0;
-                for (int j = 0; j < i; ++j) sum += L[k][j] * U[j][i];
-                L[k][i] = (A[k][i] - sum) / U[i][i];
-            }
-        }
-    }
+}
+double determinant(const Mat& a) { detail::square(a); return cofactor_determinant(a); }
 }
