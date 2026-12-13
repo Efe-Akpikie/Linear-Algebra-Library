@@ -3,6 +3,8 @@
 // and qualify functions with linalg::.
 #include "include/linalg/linalg.hpp"
 
+// Keep the original aliases and function names available without a namespace prefix.
+// Their full contracts are documented in the corresponding include/linalg headers.
 using linalg::Vec;
 using linalg::Mat;
 using linalg::print_matrix;
@@ -27,10 +29,15 @@ using linalg::scale;
 using linalg::gram_schmidt;
 using linalg::lu_decomposition;
 
-// Legacy overload: no permutation can be returned, so matrices requiring
-// row swaps are rejected. Prefer linalg::lu_decomposition(A), returning P,L,U.
+/// Fill lower and upper so A = lower*upper, using the original unpivoted algorithm.
+/// Throw std::domain_error when a diagonal pivot is unusable. For partial pivoting,
+/// use linalg::lu_decomposition(A), which also returns the row permutation.
 void lu_decomposition(const Mat& a, Mat& lower, Mat& upper);
-// Legacy real-only return; throws for non-real eigenvalues.
+
+/// Return real eigenvalues through the original API; non-real values throw std::domain_error.
+/// Use linalg::eigenvalues(A) when complex eigenvalues should be returned instead.
 Vec eigenvalues(const Mat& a);
-// Legacy solution-only return; throws unless the optimum is finite and feasible.
+
+/// Return the optimal nonnegative variables for max c^T*x subject to A*x <= b.
+/// Throw std::domain_error on any nonoptimal status; linalg::simplex exposes those statuses.
 Vec simplex_method(const Mat& a, const Vec& b, const Vec& c);

@@ -1,3 +1,5 @@
+// Dependency-free checks of numerical identities, documented conventions, and error paths.
+
 #include <linalg/linalg.hpp>
 #include "../linear_algebra_lib.h"
 #include <algorithm>
@@ -13,29 +15,41 @@
 namespace la = linalg;
 namespace {
 std::size_t checks = 0;
+
+// Count a test condition and stop the suite with a descriptive error on failure.
 void check(bool condition, const std::string& message) {
     ++checks;
     if (!condition) throw std::runtime_error(message);
 }
+
+// Compare scalars with a relative tolerance and an absolute floor near zero.
 bool near(double a, double b, double tolerance = 1e-9) {
     return std::abs(a-b) <= tolerance*std::max({1.0, std::abs(a), std::abs(b)});
 }
+
+// Require equal vector lengths and approximate equality of every component.
 bool near(const la::Vec& a, const la::Vec& b, double tolerance = 1e-9) {
     if (a.size() != b.size()) return false;
     for (std::size_t i = 0; i < a.size(); ++i) if (!near(a[i], b[i], tolerance)) return false;
     return true;
 }
+
+// Require equal matrix shapes and approximate equality of corresponding rows.
 bool near(const la::Mat& a, const la::Mat& b, double tolerance = 1e-9) {
     if (a.size() != b.size()) return false;
     for (std::size_t i = 0; i < a.size(); ++i) if (!near(a[i], b[i], tolerance)) return false;
     return true;
 }
+
+// Verify that an operation throws the expected exception type; other exceptions propagate.
 template<class Error = std::invalid_argument, class F>
 void throws(F action, const std::string& message) {
     bool caught = false;
     try { action(); } catch (const Error&) { caught = true; }
     check(caught, message);
 }
+
+// Exercise vector arithmetic, geometry, unit conventions, and invalid inputs.
 void vectors() {
     const la::Vec a{1, 2, 3}, b{4, 5, 6};
     check(near(la::add(a, b), la::Vec{5, 7, 9}), "vector addition");
@@ -73,6 +87,8 @@ void vectors() {
     throws([] { la::dot({std::numeric_limits<double>::infinity()}, {1}); }, "finite entries");
     throws([] { la::is_parallel({1}, {1}, 0); }, "positive tolerance validation");
 }
+
+// Check matrix arithmetic, row reduction, inverses, null spaces, and shape validation.
 void matrices() {
     const la::Mat a{{1, 2}, {3, 4}}, b{{2, 0}, {1, 2}};
     check(near(la::add(a, b), la::Mat{{3, 2}, {4, 6}}), "matrix addition");
@@ -115,6 +131,8 @@ void matrices() {
     throws([&] { la::add(a, la::Mat{{1, 2}}); }, "matrix addition dimension validation");
     throws<std::domain_error>([] { la::inverse({{1, 2}, {2, 4}}); }, "singular inverse");
 }
+
+// Check solution classifications and mathematical identities for LU, QR, and Cholesky.
 void systems_and_decompositions() {
     const la::Mat a{{2, 1, -1}, {-3, -1, 2}, {-2, 1, 2}};
     const la::Vec b{8, -11, -3};
@@ -168,6 +186,9 @@ void systems_and_decompositions() {
     throws<std::domain_error>([] { la::cholesky({{1, 2}, {2, 1}}); }, "indefinite Cholesky");
     throws<std::domain_error>([] { la::cholesky({{1, 1}, {1, 1}}); }, "semidefinite Cholesky");
 }
+
+// Verify A*v approximately equals lambda*v for every returned unit eigenvector.
+// Also check eigenvalue trace and whether a full independent eigenbasis is expected.
 void eigen_residuals(const la::Mat& a, bool full = true) {
     const auto eigen = la::eigendecomposition(a);
     const auto n = a.size();
@@ -190,6 +211,8 @@ void eigen_residuals(const la::Mat& a, bool full = true) {
     }
     check(std::abs(sum-la::trace(a)) <= 1e-7*std::max(magnitude, 1e-200), "sum of eigenvalues equals trace");
 }
+
+// Cover real, complex, repeated, defective, and zero eigenvalue cases.
 void eigen_cases() {
     eigen_residuals({{5}});
     eigen_residuals(la::zeros(3, 3));
@@ -208,6 +231,8 @@ void eigen_cases() {
     throws([] { la::eigenvalues({{1, 2}}); }, "eigen square validation");
     throws<std::runtime_error>([] { la::eigenvalues({{0, -1}, {1, 0}}, 1e-12, 0); }, "eigen convergence limit");
 }
+
+// Check optimal, infeasible, unbounded, degenerate, and iteration-limited simplex outcomes.
 void linear_programming() {
     const auto lp = la::simplex({{1, 1}, {1, 0}, {0, 1}}, {4, 2, 3}, {3, 2});
     check(lp.status == la::SimplexStatus::optimal, "simplex optimal status");
@@ -229,6 +254,8 @@ void linear_programming() {
     throws([] { la::simplex({{1, 2}}, {1}, {1}); }, "LP variable dimensions");
     throws([] { la::simplex({{1}}, {}, {1}); }, "LP bound dimensions");
 }
+
+// Use a fixed random seed to reproduce matrix identities and independent LP comparisons.
 void randomized_properties() {
     std::mt19937 engine(72341);
     std::uniform_real_distribution<double> distribution(-4, 4);
@@ -236,6 +263,7 @@ void randomized_properties() {
         const std::size_t n = 2+trial%5;
         la::Mat a(n, la::Vec(n));
         for (auto& row : a) for (auto& x : row) x = distribution(engine);
+        // Make these matrices strongly diagonally dominant so solves have well-behaved references.
         for (std::size_t i = 0; i < n; ++i) a[i][i] += 4*static_cast<double>(n);
         la::Vec expected(n);
         for (auto& x : expected) x = distribution(engine);
@@ -245,6 +273,7 @@ void randomized_properties() {
         check(near(lu.solve(b), expected), "random LU solve");
         check(near(la::multiply(a, la::inverse(a)), la::identity(n)), "random inverse");
         eigen_residuals(a);
+        // A^T*A is positive-definite here because A is nonsingular, giving a Cholesky test input.
         const auto spd = la::multiply(la::transpose(a), a);
         const auto l = la::cholesky(spd);
         check(near(la::multiply(l, la::transpose(l)), spd), "random Cholesky");
@@ -274,6 +303,7 @@ void randomized_properties() {
         la::Vec b{10, 10};
         for (int i = 0; i < 5; ++i) {
             la::Vec row{distribution(engine), distribution(engine)};
+            // Construct each bound so the point (2, 3) is feasible, including some negative bounds.
             b.push_back(2*row[0]+3*row[1]+std::abs(distribution(engine)));
             a.push_back(row);
         }
@@ -282,12 +312,14 @@ void randomized_properties() {
         check(result.status == la::SimplexStatus::optimal, "random LP status");
         la::Mat boundaries = a;
         la::Vec limits = b;
+        // Include x >= 0 and y >= 0 as boundaries when enumerating feasible vertices.
         boundaries.push_back({-1, 0}); limits.push_back(0);
         boundaries.push_back({0, -1}); limits.push_back(0);
         double best = -std::numeric_limits<double>::infinity();
         for (std::size_t i = 0; i < boundaries.size(); ++i)
             for (std::size_t j = i+1; j < boundaries.size(); ++j) {
                 const auto& u = boundaries[i]; const auto& v = boundaries[j];
+                // Intersect pairs of boundary lines; parallel pairs do not define a unique vertex.
                 const double det = u[0]*v[1]-u[1]*v[0];
                 if (std::abs(det) < 1e-10) continue;
                 const la::Vec x{(limits[i]*v[1]-u[1]*limits[j])/det,
@@ -302,6 +334,8 @@ void randomized_properties() {
             check(la::dot(a[i], result.solution) <= b[i]+1e-7, "random LP feasibility");
     }
 }
+
+// Keep the original global wrappers consistent with their documented limitations.
 void compatibility() {
     Mat l, u;
     ::lu_decomposition({{2, 1}, {4, 3}}, l, u);
@@ -313,6 +347,8 @@ void compatibility() {
     throws<std::domain_error>([] { ::simplex_method({{-1}}, {0}, {1}); }, "legacy simplex failure");
 }
 }
+
+// Run each test group once and report the first failure or the total passing check count.
 int main() {
     try {
         vectors(); matrices(); systems_and_decompositions(); eigen_cases();
